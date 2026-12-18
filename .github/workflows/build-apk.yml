@@ -47,8 +47,17 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare Gradle command & debug keystore
+      - name: Prepare Gradle command, debug keystore & optional Google Services
+        id: prep_env
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "created_gs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "created_gs=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -112,9 +121,13 @@ jobs:
           fi
           $GRADLE_CMD assembleRelease --no-daemon --console=plain
 
-      - name: Clean up Release Keystore
+      - name: Clean up temporary CI secrets
         if: always()
-        run: rm -f "${{ github.workspace }}/my-upload-key.jks"
+        run: |
+          rm -f "${{ github.workspace }}/my-upload-key.jks"
+          if [ "${{ steps.prep_env.outputs.created_gs }}" = "true" ]; then
+            rm -f app/google-services.json
+          fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
