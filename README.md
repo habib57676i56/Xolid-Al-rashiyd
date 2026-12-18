@@ -65,8 +65,8 @@
 The workflow file `.github/workflows/build-apk.yml` automatically builds APKs on every push to `main`, version tag push (`v*`), or manual `workflow_dispatch`.
 
 - **Debug APK**: Always built (`./gradlew assembleDebug`) using an auto-generated ephemeral CI `debug.keystore` if absent, and uploaded as the `khutab-debug-apk` artifact.
-- **Release APK (Optional Signing)**: Add the following repository secrets under **Settings → Secrets and variables → Actions** to build a signed release APK:
-  - `KEYSTORE_BASE64`: Base64-encoded `.jks` upload keystore (`base64 -w 0 my-upload-key.jks`)
-  - `STORE_PASSWORD`: Keystore password
-  - `KEY_PASSWORD`: Key password (alias: `upload`)
+- **Release APK (Signing Secrets)**: Add the following two repository secrets under **Settings → Secrets and variables → Actions** to build a signed release APK:
+  - `STORE_PASSWORD`: Keystore password (6+ characters)
+  - `KEY_PASSWORD`: Key password (6+ characters, alias `upload`)
+  - `KEYSTORE_BASE64` *(Optional)*: Base64-encoded `.jks` upload keystore (`base64 -w 0 my-upload-key.jks`). If omitted, CI generates a valid `.jks` keystore using `STORE_PASSWORD` and `KEY_PASSWORD`.
 - **GitHub Releases**: Triggered automatically when pushing a tag (e.g., `git tag v1.0.0 && git push origin v1.0.0`) or manually running the workflow with `create_release = true`.
