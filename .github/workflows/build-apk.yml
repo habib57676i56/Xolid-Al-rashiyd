@@ -44,11 +44,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
-
-      - name: Ensure CI debug keystore exists
+      - name: Prepare Gradle command & debug keystore
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
@@ -61,9 +60,15 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: $GRADLE_CMD assembleDebug --no-daemon --stacktrace
 
       - name: Check signing secrets for Release APK
         id: release_check
@@ -105,7 +110,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Khutab Release,O=Khutab,C=SA"
           fi
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          $GRADLE_CMD assembleRelease --no-daemon --stacktrace
 
       - name: Clean up Release Keystore
         if: always()
