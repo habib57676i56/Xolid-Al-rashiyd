@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">خُطَب | Khutab</string>
+    <string name="app_tagline">منصة الخطب والمحاضرات وأدوات الخطيب</string>
+    <string name="sign_in_google">تسجيل الدخول عبر جوجل</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_scholars">العلماء</string>
+    <string name="nav_media">المكتبة</string>
+    <string name="nav_khateeb">الخطيب</string>
+    <string name="nav_ai">المساعد الذكي</string>
+    <string name="nav_admin">الإدارة</string>
+    <string name="featured_scholar_label">الشيخ المميز الرئيسي</string>
+    <string name="sheikh_khalid_name_en">الشيخ خالد الراشد</string>
+    <string name="sheikh_khalid_name_ar">الشيخ خالد بن محمد الراشد</string>
+    <string name="sheikh_khalid_bio">داعية وخطيب معاصر معروف بخطبه المؤثرة ومحاضراته في التوبة والثبات والعودة إلى الله والتمسك بالكتاب والسنة.</string>
+    <string name="ai_disclaimer_banner">مسودة بمساعدة الذكاء الاصطناعي — ليست فتوى شرعية معتمدة. يرجى دائماً التحقق من الآيات القرآنية من المصحف ودرجة الأحاديث من مصادرها الموثوقة.</string>
+    <string name="scholar_original_badge">محتوى أصلي للشيخ</string>
+    <string name="ai_generated_badge">مسودة ذكاء اصطناعي</string>
+    <string name="verified_source_badge">مصدر موثق</string>
+    <string name="unverified_notice">غير موثق — يتطلب مراجعة</string>
+    <string name="empty_catalog_title">لا توجد محاضرات منشورة بعد</string>
+    <string name="empty_catalog_subtitle">يمكن للمشرف المعتمد إضافة المحاضرات وخطب الجمعة ومقاطع اليوتيوب والتسجيلات الصوتية من لوحة الإدارة.</string>
+    <string name="offline_downloads">التنزيلات دون اتصال</string>
+    <string name="continue_listening">متابعة الاستماع</string>
+    <string name="personal_favorites">المفضلة</string>
+</resources>

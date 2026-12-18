@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "Scholar": {
+      "title": "Scholar",
+      "description": "Verified Islamic scholar or preacher profile",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "description": "Scholar full name in English" },
+        "arabicName": { "type": "string", "description": "Scholar full name in Arabic" },
+        "title": { "type": "string", "description": "Scholarly title or role" },
+        "shortBio": { "type": "string", "description": "Concise biography" },
+        "introduction": { "type": "string", "description": "Detailed scholarly introduction" },
+        "photoUrl": { "type": "string", "description": "Profile photo URL or data URI" },
+        "featured": { "type": "boolean", "description": "Whether featured on home" },
+        "priorityRank": { "type": "integer", "description": "Sort priority (1 for Sheikh Khalid Al-Rashed)" },
+        "categories": { "type": "array", "description": "Scholar topic categories" },
+        "officialLinks": { "type": "array", "description": "Verified official website links" },
+        "socialLinks": { "type": "array", "description": "Verified social media links" },
+        "visibility": { "type": "string", "enum": ["published", "hidden"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "arabicName", "title", "shortBio", "introduction", "featured", "priorityRank", "categories", "officialLinks", "socialLinks", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Lecture": {
+      "title": "Lecture",
+      "description": "Khutbah, audio recording, YouTube video, or external lecture",
+      "type": "object",
+      "properties": {
+        "scholarId": { "type": "string" },
+        "scholarName": { "type": "string" },
+        "scholarArabicName": { "type": "string" },
+        "title": { "type": "string" },
+        "arabicTitle": { "type": "string" },
+        "description": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["KHUTBAH", "AUDIO", "YOUTUBE", "VIDEO"] },
+        "category": { "type": "string" },
+        "youtubeVideoId": { "type": "string" },
+        "audioUrl": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "externalUrl": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "transcriptAr": { "type": "string" },
+        "transcriptEn": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "featured": { "type": "boolean" },
+        "verifiedSource": { "type": "boolean" },
+        "verificationNote": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["published", "hidden"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scholarId", "scholarName", "scholarArabicName", "title", "arabicTitle", "description", "mediaType", "category", "durationSeconds", "featured", "verifiedSource", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "Curated lecture or khutbah playlist",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "arabicTitle": { "type": "string" },
+        "description": { "type": "string" },
+        "scholarId": { "type": "string" },
+        "category": { "type": "string" },
+        "lectureIds": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["published", "hidden"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "arabicTitle", "description", "scholarId", "category", "lectureIds", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Islamic topic category",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "arabicName": { "type": "string" },
+        "description": { "type": "string" },
+        "iconName": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["published", "hidden"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "arabicName", "description", "iconName", "sortOrder", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Platform announcement published by admin",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "arabicTitle": { "type": "string" },
+        "message": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["published", "hidden"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "arabicTitle", "message", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "VerifiedSource": {
+      "title": "VerifiedSource",
+      "description": "Verified Quranic or Hadith reference source",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "referenceType": { "type": "string", "enum": ["QURAN", "HADITH", "SCHOLARLY"] },
+        "arabicText": { "type": "string" },
+        "translation": { "type": "string" },
+        "citation": { "type": "string" },
+        "grading": { "type": "string" },
+        "sourceUrl": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["published", "hidden"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "referenceType", "arabicText", "translation", "citation", "grading", "visibility", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account metadata and role",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["USER", "KHATEEB", "ADMIN"] },
+        "preferredLanguage": { "type": "string", "enum": ["ar", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "role", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User saved lecture favorite",
+      "type": "object",
+      "properties": {
+        "lectureId": { "type": "string" },
+        "scholarId": { "type": "string" },
+        "scholarName": { "type": "string" },
+        "title": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lectureId", "scholarId", "scholarName", "title", "mediaType", "createdAt", "updatedAt"]
+    },
+    "PlaybackHistoryItem": {
+      "title": "PlaybackHistoryItem",
+      "description": "User playback progress and resume metadata",
+      "type": "object",
+      "properties": {
+        "lectureId": { "type": "string" },
+        "scholarId": { "type": "string" },
+        "scholarName": { "type": "string" },
+        "title": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "positionMs": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lectureId", "scholarId", "scholarName", "title", "mediaType", "positionMs", "durationMs", "completed", "createdAt", "updatedAt"]
+    },
+    "SermonDraft": {
+      "title": "SermonDraft",
+      "description": "Khateeb personal sermon archive item",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "sermonType": { "type": "string", "enum": ["FRIDAY_KHUTBAH", "POST_PRAYER", "REMINDER"] },
+        "language": { "type": "string", "enum": ["ar", "en", "bilingual"] },
+        "firstPart": { "type": "string" },
+        "secondPart": { "type": "string" },
+        "quranReferences": { "type": "array" },
+        "hadithReferences": { "type": "array" },
+        "aiGenerated": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["DRAFT", "VERIFIED_BY_KHATEEB"] },
+        "scheduledDate": { "type": "string" },
+        "estimatedMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "sermonType", "language", "firstPart", "secondPart", "quranReferences", "hadithReferences", "aiGenerated", "verificationStatus", "estimatedMinutes", "createdAt", "updatedAt"]
+    },
+    "PreachingPlanItem": {
+      "title": "PreachingPlanItem",
+      "description": "Weekly preaching schedule item",
+      "type": "object",
+      "properties": {
+        "dayOfWeek": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "topic": { "type": "string" },
+        "mosqueName": { "type": "string" },
+        "sermonId": { "type": "string" },
+        "notes": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dayOfWeek", "dateLabel", "topic", "mosqueName", "notes", "completed", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Content or religious accuracy report",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["LECTURE", "SCHOLAR", "AI_OUTPUT"] },
+        "targetId": { "type": "string" },
+        "targetTitle": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "RESOLVED"] },
+        "adminNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetType", "targetId", "targetTitle", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized admin role document",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "assignedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "assignedBy", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global AI and platform settings managed by admin",
+      "type": "object",
+      "properties": {
+        "aiEnabled": { "type": "boolean" },
+        "requireVerificationBanner": { "type": "boolean" },
+        "defaultModel": { "type": "string" },
+        "defaultDialect": { "type": "string" },
+        "systemGuidanceNote": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["published"] },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["aiEnabled", "requireVerificationBanner", "defaultModel", "defaultDialect", "systemGuidanceNote", "visibility", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/scholars/{scholarId}": {
+      "schema": { "$ref": "#/entities/Scholar" },
+      "description": "Islamic scholars and preachers directory"
+    },
+    "/lectures/{lectureId}": {
+      "schema": { "$ref": "#/entities/Lecture" },
+      "description": "Khutbahs, audio lectures, YouTube videos, and external videos"
+    },
+    "/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "Curated lecture playlists"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Islamic topics and categories"
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Platform announcements"
+    },
+    "/verifiedSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/VerifiedSource" },
+      "description": "Admin-curated verified Quran and Hadith references"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and role metadata"
+    },
+    "/users/{userId}/favorites/{lectureId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "User saved favorite lectures"
+    },
+    "/users/{userId}/playbackHistory/{lectureId}": {
+      "schema": { "$ref": "#/entities/PlaybackHistoryItem" },
+      "description": "User playback history and resume positions"
+    },
+    "/users/{userId}/sermons/{sermonId}": {
+      "schema": { "$ref": "#/entities/SermonDraft" },
+      "description": "Khateeb personal sermon archive"
+    },
+    "/users/{userId}/preachingPlan/{planId}": {
+      "schema": { "$ref": "#/entities/PreachingPlanItem" },
+      "description": "Khateeb weekly preaching planner"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "User content and religious accuracy reports"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Delegated admin role records"
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Platform and AI configuration settings"
+    }
+  }
+}

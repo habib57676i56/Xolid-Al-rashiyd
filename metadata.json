@@ -1,0 +1,6 @@
+{
+  "name": "خُطَب | Khutab",
+  "description": "Islamic Scholars, Khutbahs, Lectures & Khateeb Studio Platform featuring Sheikh Khalid Al-Rashed",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

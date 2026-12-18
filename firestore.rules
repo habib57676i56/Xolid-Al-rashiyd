@@ -1,0 +1,495 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Security Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPrimaryAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'habiybullohy@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isBoundedStringList(arr, maxLen, maxItemLen) {
+      return arr is list &&
+             arr.size() <= maxLen &&
+             (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    // --- Entity Validation Blueprints ---
+
+    function isValidScholar(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 150 &&
+             data.arabicName is string && data.arabicName.size() >= 2 && data.arabicName.size() <= 150 &&
+             data.title is string && data.title.size() <= 200 &&
+             data.shortBio is string && data.shortBio.size() <= 1000 &&
+             data.introduction is string && data.introduction.size() <= 5000 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 2000)) &&
+             data.featured is bool &&
+             data.priorityRank is int && data.priorityRank >= 1 && data.priorityRank <= 10000 &&
+             isBoundedStringList(data.categories, 10, 80) &&
+             isBoundedStringList(data.officialLinks, 10, 500) &&
+             isBoundedStringList(data.socialLinks, 10, 500) &&
+             data.visibility in ['published', 'hidden'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLecture(data) {
+      return data.scholarId is string && data.scholarId.size() >= 1 && data.scholarId.size() <= 128 &&
+             data.scholarName is string && data.scholarName.size() >= 2 && data.scholarName.size() <= 150 &&
+             data.scholarArabicName is string && data.scholarArabicName.size() >= 2 && data.scholarArabicName.size() <= 150 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 250 &&
+             data.arabicTitle is string && data.arabicTitle.size() >= 2 && data.arabicTitle.size() <= 250 &&
+             data.description is string && data.description.size() <= 5000 &&
+             data.mediaType in ['KHUTBAH', 'AUDIO', 'YOUTUBE', 'VIDEO'] &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+             (!('youtubeVideoId' in data) || (data.youtubeVideoId is string && data.youtubeVideoId.size() <= 64)) &&
+             (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() <= 1500)) &&
+             (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 1500)) &&
+             (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 1500)) &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1500)) &&
+             (!('transcriptAr' in data) || (data.transcriptAr is string && data.transcriptAr.size() <= 100000)) &&
+             (!('transcriptEn' in data) || (data.transcriptEn is string && data.transcriptEn.size() <= 100000)) &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+             data.featured is bool &&
+             data.verifiedSource is bool &&
+             (!('verificationNote' in data) || (data.verificationNote is string && data.verificationNote.size() <= 500)) &&
+             data.visibility in ['published', 'hidden'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPlaylist(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+             data.arabicTitle is string && data.arabicTitle.size() >= 2 && data.arabicTitle.size() <= 200 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.scholarId is string && data.scholarId.size() <= 128 &&
+             data.category is string && data.category.size() <= 100 &&
+             isBoundedStringList(data.lectureIds, 50, 128) &&
+             data.visibility in ['published', 'hidden'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategory(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.arabicName is string && data.arabicName.size() >= 2 && data.arabicName.size() <= 100 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.iconName is string && data.iconName.size() <= 60 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.visibility in ['published', 'hidden'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+             data.arabicTitle is string && data.arabicTitle.size() >= 2 && data.arabicTitle.size() <= 200 &&
+             data.message is string && data.message.size() >= 2 && data.message.size() <= 3000 &&
+             data.visibility in ['published', 'hidden'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVerifiedSource(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+             data.referenceType in ['QURAN', 'HADITH', 'SCHOLARLY'] &&
+             data.arabicText is string && data.arabicText.size() >= 2 && data.arabicText.size() <= 5000 &&
+             data.translation is string && data.translation.size() <= 5000 &&
+             data.citation is string && data.citation.size() >= 2 && data.citation.size() <= 300 &&
+             data.grading is string && data.grading.size() <= 200 &&
+             (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1000)) &&
+             data.visibility in ['published', 'hidden'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.email is string && data.email.size() <= 200 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1500)) &&
+             data.role in ['USER', 'KHATEEB', 'ADMIN'] &&
+             data.preferredLanguage in ['ar', 'en'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFavorite(data) {
+      return data.lectureId is string && data.lectureId.size() >= 1 && data.lectureId.size() <= 128 &&
+             data.scholarId is string && data.scholarId.size() >= 1 && data.scholarId.size() <= 128 &&
+             data.scholarName is string && data.scholarName.size() <= 150 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             data.mediaType is string && data.mediaType.size() <= 30 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPlaybackHistory(data) {
+      return data.lectureId is string && data.lectureId.size() >= 1 && data.lectureId.size() <= 128 &&
+             data.scholarId is string && data.scholarId.size() >= 1 && data.scholarId.size() <= 128 &&
+             data.scholarName is string && data.scholarName.size() <= 150 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             data.mediaType is string && data.mediaType.size() <= 30 &&
+             data.positionMs is int && data.positionMs >= 0 &&
+             data.durationMs is int && data.durationMs >= 0 &&
+             data.completed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSermonDraft(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+             data.sermonType in ['FRIDAY_KHUTBAH', 'POST_PRAYER', 'REMINDER'] &&
+             data.language in ['ar', 'en', 'bilingual'] &&
+             data.firstPart is string && data.firstPart.size() <= 100000 &&
+             data.secondPart is string && data.secondPart.size() <= 100000 &&
+             isBoundedStringList(data.quranReferences, 20, 400) &&
+             isBoundedStringList(data.hadithReferences, 20, 400) &&
+             data.aiGenerated is bool &&
+             data.verificationStatus in ['DRAFT', 'VERIFIED_BY_KHATEEB'] &&
+             (!('scheduledDate' in data) || (data.scheduledDate is string && data.scheduledDate.size() <= 40)) &&
+             data.estimatedMinutes is int && data.estimatedMinutes >= 1 && data.estimatedMinutes <= 180 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPreachingPlanItem(data) {
+      return data.dayOfWeek is string && data.dayOfWeek.size() >= 1 && data.dayOfWeek.size() <= 30 &&
+             data.dateLabel is string && data.dateLabel.size() <= 40 &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 250 &&
+             data.mosqueName is string && data.mosqueName.size() <= 200 &&
+             (!('sermonId' in data) || (data.sermonId is string && data.sermonId.size() <= 128)) &&
+             data.notes is string && data.notes.size() <= 3000 &&
+             data.completed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.targetType in ['LECTURE', 'SCHOLAR', 'AI_OUTPUT'] &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.targetTitle is string && data.targetTitle.size() <= 250 &&
+             data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 2000 &&
+             data.status in ['OPEN', 'REVIEWED', 'RESOLVED'] &&
+             (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 2000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAppConfig(data) {
+      return data.aiEnabled is bool &&
+             data.requireVerificationBanner is bool &&
+             data.defaultModel is string && data.defaultModel.size() >= 2 && data.defaultModel.size() <= 80 &&
+             data.defaultDialect is string && data.defaultDialect.size() >= 2 && data.defaultDialect.size() <= 80 &&
+             data.systemGuidanceNote is string && data.systemGuidanceNote.size() <= 2000 &&
+             data.visibility == 'published' &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /scholars/{scholarId} {
+      allow get: if isSignedIn() && isValidId(scholarId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(scholarId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['fullName', 'arabicName', 'title', 'shortBio', 'introduction', 'featured', 'priorityRank', 'categories', 'officialLinks', 'socialLinks', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fullName', 'arabicName', 'title', 'shortBio', 'introduction', 'photoUrl', 'featured', 'priorityRank', 'categories', 'officialLinks', 'socialLinks', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidScholar(incoming());
+
+      allow update: if isAdmin() && isValidId(scholarId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidScholar(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'arabicName', 'title', 'shortBio', 'introduction', 'photoUrl', 'featured', 'priorityRank', 'categories', 'officialLinks', 'socialLinks', 'visibility', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(scholarId);
+    }
+
+    match /lectures/{lectureId} {
+      allow get: if isSignedIn() && isValidId(lectureId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(lectureId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       exists(/databases/$(database)/documents/scholars/$(incoming().scholarId)) &&
+                       incoming().keys().hasAll(['scholarId', 'scholarName', 'scholarArabicName', 'title', 'arabicTitle', 'description', 'mediaType', 'category', 'durationSeconds', 'featured', 'verifiedSource', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['scholarId', 'scholarName', 'scholarArabicName', 'title', 'arabicTitle', 'description', 'mediaType', 'category', 'youtubeVideoId', 'audioUrl', 'videoUrl', 'externalUrl', 'thumbnailUrl', 'transcriptAr', 'transcriptEn', 'durationSeconds', 'featured', 'verifiedSource', 'verificationNote', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidLecture(incoming());
+
+      allow update: if isAdmin() && isValidId(lectureId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidLecture(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['scholarId', 'scholarName', 'scholarArabicName', 'title', 'arabicTitle', 'description', 'mediaType', 'category', 'youtubeVideoId', 'audioUrl', 'videoUrl', 'externalUrl', 'thumbnailUrl', 'transcriptAr', 'transcriptEn', 'durationSeconds', 'featured', 'verifiedSource', 'verificationNote', 'visibility', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(lectureId);
+    }
+
+    match /playlists/{playlistId} {
+      allow get: if isSignedIn() && isValidId(playlistId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(playlistId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'arabicTitle', 'description', 'scholarId', 'category', 'lectureIds', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'arabicTitle', 'description', 'scholarId', 'category', 'lectureIds', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidPlaylist(incoming());
+
+      allow update: if isAdmin() && isValidId(playlistId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidPlaylist(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'arabicTitle', 'description', 'scholarId', 'category', 'lectureIds', 'visibility', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(playlistId);
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(categoryId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['name', 'arabicName', 'description', 'iconName', 'sortOrder', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'arabicName', 'description', 'iconName', 'sortOrder', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidCategory(incoming());
+
+      allow update: if isAdmin() && isValidId(categoryId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidCategory(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'arabicName', 'description', 'iconName', 'sortOrder', 'visibility', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(announcementId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'arabicTitle', 'message', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'arabicTitle', 'message', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidAnnouncement(incoming());
+
+      allow update: if isAdmin() && isValidId(announcementId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'arabicTitle', 'message', 'visibility', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    match /verifiedSources/{sourceId} {
+      allow get: if isSignedIn() && isValidId(sourceId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(sourceId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'referenceType', 'arabicText', 'translation', 'citation', 'grading', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'referenceType', 'arabicText', 'translation', 'citation', 'grading', 'sourceUrl', 'visibility', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidVerifiedSource(incoming());
+
+      allow update: if isAdmin() && isValidId(sourceId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidVerifiedSource(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'referenceType', 'arabicText', 'translation', 'citation', 'grading', 'sourceUrl', 'visibility', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(sourceId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'preferredLanguage', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) &&
+                       (isAdmin() || incoming().role in ['USER', 'KHATEEB']);
+
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'role', 'preferredLanguage', 'updatedAt'])) ||
+                         (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'preferredLanguage', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /favorites/{lectureId} {
+        allow get: if isOwner(userId) && isValidId(lectureId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(lectureId) &&
+                         incoming().keys().hasAll(['lectureId', 'scholarId', 'scholarName', 'title', 'mediaType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['lectureId', 'scholarId', 'scholarName', 'title', 'mediaType', 'createdAt', 'updatedAt']) &&
+                         isValidFavorite(incoming());
+
+        allow update: if isOwner(userId) && isValidId(lectureId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidFavorite(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['scholarId', 'scholarName', 'title', 'mediaType', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(lectureId);
+      }
+
+      match /playbackHistory/{lectureId} {
+        allow get: if isOwner(userId) && isValidId(lectureId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(lectureId) &&
+                         incoming().keys().hasAll(['lectureId', 'scholarId', 'scholarName', 'title', 'mediaType', 'positionMs', 'durationMs', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['lectureId', 'scholarId', 'scholarName', 'title', 'mediaType', 'positionMs', 'durationMs', 'completed', 'createdAt', 'updatedAt']) &&
+                         isValidPlaybackHistory(incoming());
+
+        allow update: if isOwner(userId) && isValidId(lectureId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidPlaybackHistory(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['scholarName', 'title', 'positionMs', 'durationMs', 'completed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(lectureId);
+      }
+
+      match /sermons/{sermonId} {
+        allow get: if isOwner(userId) && isValidId(sermonId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(sermonId) &&
+                         incoming().keys().hasAll(['title', 'sermonType', 'language', 'firstPart', 'secondPart', 'quranReferences', 'hadithReferences', 'aiGenerated', 'verificationStatus', 'estimatedMinutes', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'sermonType', 'language', 'firstPart', 'secondPart', 'quranReferences', 'hadithReferences', 'aiGenerated', 'verificationStatus', 'scheduledDate', 'estimatedMinutes', 'createdAt', 'updatedAt']) &&
+                         isValidSermonDraft(incoming());
+
+        allow update: if isOwner(userId) && isValidId(sermonId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidSermonDraft(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'sermonType', 'language', 'firstPart', 'secondPart', 'quranReferences', 'hadithReferences', 'aiGenerated', 'verificationStatus', 'scheduledDate', 'estimatedMinutes', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(sermonId);
+      }
+
+      match /preachingPlan/{planId} {
+        allow get: if isOwner(userId) && isValidId(planId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(planId) &&
+                         incoming().keys().hasAll(['dayOfWeek', 'dateLabel', 'topic', 'mosqueName', 'notes', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['dayOfWeek', 'dateLabel', 'topic', 'mosqueName', 'sermonId', 'notes', 'completed', 'createdAt', 'updatedAt']) &&
+                         isValidPreachingPlanItem(incoming());
+
+        allow update: if isOwner(userId) && isValidId(planId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidPreachingPlanItem(incoming()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['dayOfWeek', 'dateLabel', 'topic', 'mosqueName', 'sermonId', 'notes', 'completed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(planId);
+      }
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isPrimaryAdmin());
+
+      allow create: if isSignedIn() && isValidId(reportId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['userId', 'targetType', 'targetId', 'targetTitle', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'targetType', 'targetId', 'targetTitle', 'reason', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidReport(incoming());
+
+      allow update: if isAdmin() && isValidId(reportId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidReport(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isPrimaryAdmin());
+      allow list: if isPrimaryAdmin();
+
+      allow create, update: if isPrimaryAdmin() && isValidId(adminUid) &&
+                               incoming().keys().hasAll(['email', 'assignedBy', 'createdAt']) &&
+                               incoming().keys().hasOnly(['email', 'assignedBy', 'createdAt']) &&
+                               isValidAdminRecord(incoming());
+
+      allow delete: if isPrimaryAdmin() && isValidId(adminUid);
+    }
+
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isSignedIn() && (existing().visibility == 'published' || isPrimaryAdmin());
+
+      allow create: if isAdmin() && isValidId(configId) &&
+                       incoming().updatedBy == request.auth.uid &&
+                       incoming().keys().hasAll(['aiEnabled', 'requireVerificationBanner', 'defaultModel', 'defaultDialect', 'systemGuidanceNote', 'visibility', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['aiEnabled', 'requireVerificationBanner', 'defaultModel', 'defaultDialect', 'systemGuidanceNote', 'visibility', 'updatedBy', 'createdAt', 'updatedAt']) &&
+                       isValidAppConfig(incoming());
+
+      allow update: if isAdmin() && isValidId(configId) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedBy == request.auth.uid &&
+                       isValidAppConfig(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['aiEnabled', 'requireVerificationBanner', 'defaultModel', 'defaultDialect', 'systemGuidanceNote', 'visibility', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+  }
+}
