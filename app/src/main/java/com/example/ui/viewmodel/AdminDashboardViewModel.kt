@@ -98,11 +98,30 @@ class AdminDashboardViewModel(
 
     fun saveLecture(lecture: Lecture) {
         viewModelScope.launch {
-            val cleanedYoutubeId = extractYoutubeId(lecture.youtubeVideoId.orEmpty())
+            val rawYoutube = lecture.youtubeVideoId?.takeIf { it.isNotBlank() }
+                ?: lecture.videoUrl?.takeIf {
+                    it.contains("youtube.com", ignoreCase = true) || it.contains("youtu.be", ignoreCase = true)
+                }
+                ?: lecture.externalUrl?.takeIf {
+                    it.contains("youtube.com", ignoreCase = true) || it.contains("youtu.be", ignoreCase = true)
+                }
+            val cleanedYoutubeId = extractYoutubeId(rawYoutube.orEmpty())
+            val cleanedVideoUrl = if (cleanedYoutubeId != null &&
+                (lecture.videoUrl?.contains("youtube", ignoreCase = true) == true ||
+                    lecture.videoUrl?.contains("youtu.be", ignoreCase = true) == true)
+            ) {
+                null
+            } else {
+                com.example.media.MediaMetadataHelper.normalizeDirectVideoUrl(lecture.videoUrl)
+            }
             val resolvedThumb = lecture.thumbnailUrl?.takeIf { it.isNotBlank() }
                 ?: cleanedYoutubeId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
             val normalized = lecture.copy(
                 youtubeVideoId = cleanedYoutubeId,
+                videoUrl = cleanedVideoUrl,
+                mediaType = if (cleanedYoutubeId != null && lecture.mediaType == com.example.data.model.MediaType.VIDEO.name) {
+                    com.example.data.model.MediaType.YOUTUBE.name
+                } else lecture.mediaType,
                 thumbnailUrl = resolvedThumb
             )
             repository.saveLectureAdmin(normalized)
@@ -183,23 +202,7 @@ class AdminDashboardViewModel(
     }
 
     companion object {
-        fun extractYoutubeId(raw: String): String? {
-            val trimmed = raw.trim()
-            if (trimmed.isBlank()) return null
-            if (!trimmed.contains("http") && !trimmed.contains("/") && trimmed.length in 8..20) {
-                return trimmed
-            }
-            val patterns = listOf(
-                Regex("youtu\\.be/([a-zA-Z0-9_-]{6,})"),
-                Regex("v=([a-zA-Z0-9_-]{6,})"),
-                Regex("embed/([a-zA-Z0-9_-]{6,})"),
-                Regex("shorts/([a-zA-Z0-9_-]{6,})")
-            )
-            for (pattern in patterns) {
-                val match = pattern.find(trimmed)
-                if (match != null) return match.groupValues[1]
-            }
-            return trimmed.take(64)
-        }
+        fun extractYoutubeId(raw: String): String? =
+            com.example.media.MediaMetadataHelper.extractYoutubeId(raw)
     }
 }

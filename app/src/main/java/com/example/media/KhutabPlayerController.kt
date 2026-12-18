@@ -60,6 +60,9 @@ class KhutabPlayerController(
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    private val _playerFlow = MutableStateFlow<Player?>(null)
+    val playerFlow: StateFlow<Player?> = _playerFlow.asStateFlow()
+
     val playerOrNull: Player?
         get() = mediaController
 
@@ -72,6 +75,7 @@ class KhutabPlayerController(
             try {
                 val controller = future.get()
                 mediaController = controller
+                _playerFlow.value = controller
                 attachListener(controller)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to connect MediaController", e)
@@ -115,9 +119,10 @@ class KhutabPlayerController(
     ) {
         connect()
         val offlineFile = localFilePath?.let { File(it) }?.takeIf { it.exists() }
+        val normalizedVideo = MediaMetadataHelper.normalizeDirectVideoUrl(lecture.videoUrl)
         val streamUri: Uri? = when {
             offlineFile != null -> Uri.fromFile(offlineFile)
-            !lecture.videoUrl.isNullOrBlank() -> Uri.parse(lecture.videoUrl)
+            !normalizedVideo.isNullOrBlank() -> Uri.parse(normalizedVideo)
             !lecture.audioUrl.isNullOrBlank() -> Uri.parse(lecture.audioUrl)
             else -> null
         }
@@ -130,6 +135,10 @@ class KhutabPlayerController(
         )
 
         if (streamUri == null) {
+            mediaController?.run {
+                pause()
+                clearMediaItems()
+            }
             if (lecture.youtubeVideoId.isNullOrBlank()) {
                 _state.value = _state.value.copy(errorMessage = "No playable audio or video URL attached to this item.")
             }
@@ -236,5 +245,6 @@ class KhutabPlayerController(
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
+        _playerFlow.value = null
     }
 }

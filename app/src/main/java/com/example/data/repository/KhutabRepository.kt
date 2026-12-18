@@ -575,19 +575,30 @@ class KhutabRepository(
         }
     }
 
-    // --- Legal Offline Downloads ---
+    // --- Legal Offline Downloads & Device Video Imports ---
 
     suspend fun downloadLectureForOffline(lecture: Lecture): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            var localAudioPath: String? = null
+            var localMediaPath: String? = null
+            val normalizedVideo = com.example.media.MediaMetadataHelper.normalizeDirectVideoUrl(lecture.videoUrl)
+                ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
             val audioUrl = lecture.audioUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-            if (audioUrl != null) {
+
+            val downloadTarget: Pair<String, String>? = when {
+                normalizedVideo != null && audioUrl == null -> normalizedVideo to "mp4"
+                audioUrl != null -> audioUrl to "mp3"
+                normalizedVideo != null -> normalizedVideo to "mp4"
+                else -> null
+            }
+
+            if (downloadTarget != null) {
+                val (url, ext) = downloadTarget
                 val dir = File(appContext.filesDir, "offline_media").apply { mkdirs() }
-                val targetFile = File(dir, "${lecture.id}.mp3")
-                val request = Request.Builder().url(audioUrl).build()
+                val targetFile = File(dir, "${lecture.id}.$ext")
+                val request = Request.Builder().url(url).build()
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
-                        error("Audio download failed with HTTP ${response.code}")
+                        error("Media download failed with HTTP ${response.code}")
                     }
                     response.body?.byteStream()?.use { input ->
                         FileOutputStream(targetFile).use { output ->
@@ -595,7 +606,7 @@ class KhutabRepository(
                         }
                     }
                 }
-                localAudioPath = targetFile.absolutePath
+                localMediaPath = targetFile.absolutePath
             }
             offlineDao.upsert(
                 OfflineLectureEntity(
@@ -605,7 +616,7 @@ class KhutabRepository(
                     title = lecture.title,
                     arabicTitle = lecture.arabicTitle,
                     mediaType = lecture.mediaType,
-                    localFilePath = localAudioPath,
+                    localFilePath = localMediaPath,
                     transcriptAr = lecture.transcriptAr,
                     transcriptEn = lecture.transcriptEn,
                     downloadedAtMillis = System.currentTimeMillis()
@@ -620,10 +631,59 @@ class KhutabRepository(
         }
     }
 
+    suspend fun saveImportedDeviceVideo(
+        imported: com.example.media.ImportedDeviceVideo,
+        scholarName: String,
+        titleOverride: String
+    ): Result<Lecture> = withContext(Dispatchers.IO) {
+        try {
+            val cleanTitle = titleOverride.trim().ifBlank { imported.displayTitle }
+            val entity = OfflineLectureEntity(
+                lectureId = imported.id,
+                scholarId = "local_device",
+                scholarName = scholarName.trim().ifBlank { "Device Video" },
+                title = cleanTitle,
+                arabicTitle = cleanTitle,
+                mediaType = com.example.data.model.MediaType.VIDEO.name,
+                localFilePath = imported.localVideoPath,
+                transcriptAr = imported.thumbnailPath, // optional local poster path reference
+                transcriptEn = null,
+                downloadedAtMillis = System.currentTimeMillis()
+            )
+            offlineDao.upsert(entity)
+            Result.success(
+                Lecture(
+                    id = imported.id,
+                    scholarId = "local_device",
+                    scholarName = entity.scholarName,
+                    scholarArabicName = entity.scholarName,
+                    title = cleanTitle,
+                    arabicTitle = cleanTitle,
+                    description = "Uploaded from device storage",
+                    mediaType = com.example.data.model.MediaType.VIDEO.name,
+                    category = "Uploaded Videos",
+                    videoUrl = imported.localVideoPath,
+                    thumbnailUrl = imported.thumbnailPath,
+                    durationSeconds = imported.durationSeconds,
+                    verifiedSource = true
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun removeOfflineDownload(lectureId: String): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            offlineDao.getById(lectureId)?.localFilePath?.let { path ->
-                File(path).takeIf { it.exists() }?.delete()
+            offlineDao.getById(lectureId)?.let { entity ->
+                entity.localFilePath?.let { path ->
+                    File(path).takeIf { it.exists() }?.delete()
+                }
+                if (entity.scholarId == "local_device") {
+                    entity.transcriptAr?.let { thumb ->
+                        File(thumb).takeIf { it.exists() }?.delete()
+                    }
+                }
             }
             offlineDao.deleteById(lectureId)
             Result.success(Unit)

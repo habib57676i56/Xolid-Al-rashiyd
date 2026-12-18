@@ -473,11 +473,18 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     if (latestVideos.isEmpty()) {
-                        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { onOpenMediaLibrary("VIDEO") }
+                        ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = khutabColors.goldAccent)
                                 Text(
-                                    text = if (isArabic) "لا توجد مقاطع فيديو منشورة بعد." else "No verified videos published yet.",
+                                    text = if (isArabic) {
+                                        "لا توجد مقاطع منشورة بعد. اضغط هنا لرفع فيديو من جهازك أو نشر مقطع يوتيوب."
+                                    } else {
+                                        "No verified videos published yet. Tap here to upload a device video or publish a YouTube lecture."
+                                    },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -572,6 +579,7 @@ fun HomeScreen(
                                         title = offline.title,
                                         arabicTitle = offline.arabicTitle,
                                         mediaType = offline.mediaType,
+                                        videoUrl = offline.localFilePath,
                                         transcriptAr = offline.transcriptAr,
                                         transcriptEn = offline.transcriptEn
                                     )

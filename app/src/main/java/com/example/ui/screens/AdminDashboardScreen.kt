@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Visibility
@@ -104,7 +105,8 @@ fun AdminDashboardScreen(
     val khutabColors = LocalKhutabColors.current
     var activeTab by remember { mutableIntStateOf(0) }
     var showScholarDialog by remember { mutableStateOf<Scholar?>(null) }
-    var showLectureDialog by remember { mutableStateOf(false) }
+    var editingLecture by remember { mutableStateOf<Lecture?>(null) }
+    var showNewLectureDialog by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showAnnouncementDialog by remember { mutableStateOf(false) }
     var showVerifiedSourceDialog by remember { mutableStateOf(false) }
@@ -122,15 +124,20 @@ fun AdminDashboardScreen(
         )
     }
 
-    if (showLectureDialog) {
+    if (showNewLectureDialog || editingLecture != null) {
         LectureEditorDialog(
+            initial = editingLecture,
             scholars = scholars,
             categories = categories,
             isArabic = isArabic,
-            onDismiss = { showLectureDialog = false },
+            onDismiss = {
+                showNewLectureDialog = false
+                editingLecture = null
+            },
             onSave = {
                 viewModel.saveLecture(it)
-                showLectureDialog = false
+                showNewLectureDialog = false
+                editingLecture = null
             }
         )
     }
@@ -250,15 +257,22 @@ fun AdminDashboardScreen(
                         SectionHeader(
                             title = if (isArabic) "المحاضرات والخطب ويوتيوب" else "Khutbahs, Audio, YouTube & Videos",
                             actionLabel = if (isArabic) "+ نشر مادة" else "+ Add Lecture",
-                            onActionClick = { showLectureDialog = true }
+                            onActionClick = { showNewLectureDialog = true }
                         )
                     }
                     items(lectures, key = { it.id }) { lec ->
                         LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(lec.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = if (isArabic) lec.arabicTitle.ifBlank { lec.title } else lec.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     Text("${lec.scholarName} • ${lec.mediaType} • ${lec.visibility}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                IconButton(onClick = { editingLecture = lec }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit Lecture")
                                 }
                                 IconButton(onClick = { viewModel.toggleLectureFeatured(lec) }) {
                                     Icon(
@@ -537,109 +551,6 @@ private fun ScholarEditorDialog(
     )
 }
 
-@Composable
-private fun LectureEditorDialog(
-    scholars: List<Scholar>,
-    categories: List<Category>,
-    isArabic: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (Lecture) -> Unit
-) {
-    var selectedScholar by remember { mutableStateOf(scholars.firstOrNull()) }
-    var title by remember { mutableStateOf("") }
-    var arabicTitle by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var mediaType by remember { mutableStateOf(MediaType.YOUTUBE.name) }
-    var category by remember { mutableStateOf(categories.firstOrNull()?.name ?: "Friday Khutbahs") }
-    var youtubeUrlOrId by remember { mutableStateOf("") }
-    var audioUrl by remember { mutableStateOf("") }
-    var videoUrl by remember { mutableStateOf("") }
-    var externalUrl by remember { mutableStateOf("") }
-    var transcriptAr by remember { mutableStateOf("") }
-    var verifiedSource by remember { mutableStateOf(true) }
-    var featured by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Publish Lecture / Khutbah / Video") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    Text("Scholar:", style = MaterialTheme.typography.labelLarge)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(scholars, key = { it.id }) { sc ->
-                            FilterChip(
-                                selected = selectedScholar?.id == sc.id,
-                                onClick = { selectedScholar = sc },
-                                label = { Text(sc.fullName) }
-                            )
-                        }
-                    }
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(MediaType.entries) { mt ->
-                            FilterChip(
-                                selected = mediaType == mt.name,
-                                onClick = { mediaType = mt.name },
-                                label = { Text(mt.name) }
-                            )
-                        }
-                    }
-                }
-                item { OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title (EN)") }, singleLine = true) }
-                item { OutlinedTextField(value = arabicTitle, onValueChange = { arabicTitle = it }, label = { Text("Arabic Title") }, singleLine = true) }
-                item { OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true) }
-                item { OutlinedTextField(value = youtubeUrlOrId, onValueChange = { youtubeUrlOrId = it }, label = { Text("YouTube URL or Video ID") }, singleLine = true) }
-                item { OutlinedTextField(value = audioUrl, onValueChange = { audioUrl = it }, label = { Text("Direct Audio URL (MP3/M4A)") }, singleLine = true) }
-                item { OutlinedTextField(value = videoUrl, onValueChange = { videoUrl = it }, label = { Text("Direct Video URL (MP4/HLS)") }, singleLine = true) }
-                item { OutlinedTextField(value = externalUrl, onValueChange = { externalUrl = it }, label = { Text("Authorized External Link") }, singleLine = true) }
-                item { OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, minLines = 2) }
-                item { OutlinedTextField(value = transcriptAr, onValueChange = { transcriptAr = it }, label = { Text("Arabic Text / Transcript") }, minLines = 3) }
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = verifiedSource, onCheckedChange = { verifiedSource = it })
-                        Text("Verified Religious Source")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = featured, onCheckedChange = { featured = it })
-                        Text("Feature on Home")
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val sc = selectedScholar ?: return@Button
-                    onSave(
-                        Lecture(
-                            scholarId = sc.id,
-                            scholarName = sc.fullName,
-                            scholarArabicName = sc.arabicName,
-                            title = title,
-                            arabicTitle = arabicTitle.ifBlank { title },
-                            description = description,
-                            mediaType = mediaType,
-                            category = category,
-                            youtubeVideoId = youtubeUrlOrId.takeIf { it.isNotBlank() },
-                            audioUrl = audioUrl.takeIf { it.isNotBlank() },
-                            videoUrl = videoUrl.takeIf { it.isNotBlank() },
-                            externalUrl = externalUrl.takeIf { it.isNotBlank() },
-                            transcriptAr = transcriptAr.takeIf { it.isNotBlank() },
-                            verifiedSource = verifiedSource,
-                            featured = featured
-                        )
-                    )
-                },
-                enabled = selectedScholar != null && title.isNotBlank()
-            ) {
-                Text(if (isArabic) "نشر" else "Publish")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
 
 @Composable
 private fun SimpleCategoryDialog(onDismiss: () -> Unit, onSave: (Category) -> Unit) {

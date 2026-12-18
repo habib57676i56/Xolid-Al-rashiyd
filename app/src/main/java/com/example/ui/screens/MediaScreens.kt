@@ -2,11 +2,19 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,23 +35,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -55,7 +71,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,19 +81,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.example.auth.findActivity
 import com.example.data.local.OfflineLectureEntity
 import com.example.data.model.Category
 import com.example.data.model.FavoriteItem
 import com.example.data.model.Lecture
 import com.example.data.model.MediaType
 import com.example.data.model.Playlist
+import com.example.data.model.Scholar
+import com.example.media.MediaMetadataHelper
 import com.example.media.PlayerUiState
 import com.example.media.VideoQualityOption
 import com.example.ui.components.LiquidGlassCard
@@ -84,34 +112,103 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.LocalKhutabColors
+import java.io.File
 
 @Composable
 fun MediaLibraryScreen(
     lectures: List<Lecture>,
     playlists: List<Playlist>,
     categories: List<Category>,
+    scholars: List<Scholar>,
     favorites: List<FavoriteItem>,
+    offlineLectures: List<OfflineLectureEntity>,
     initialFilter: String?,
     isArabic: Boolean,
+    isAdmin: Boolean,
+    isImportingMedia: Boolean,
     onOpenLecture: (Lecture) -> Unit,
-    onToggleFavorite: (Lecture, Boolean) -> Unit
+    onToggleFavorite: (Lecture, Boolean) -> Unit,
+    onImportDeviceVideo: (Uri, String, String, (Lecture) -> Unit) -> Unit,
+    onPublishAdminLecture: (Lecture) -> Unit,
+    onRemoveOffline: (String) -> Unit
 ) {
     val khutabColors = LocalKhutabColors.current
     var selectedType by remember(initialFilter) {
-        mutableStateOf(if (initialFilter in listOf("KHUTBAH", "AUDIO", "VIDEO")) initialFilter!! else "ALL")
+        mutableStateOf(if (initialFilter in listOf("KHUTBAH", "AUDIO", "VIDEO", "DEVICE")) initialFilter!! else "ALL")
     }
     var selectedCategory by remember(initialFilter) {
-        mutableStateOf(if (initialFilter != null && initialFilter !in listOf("KHUTBAH", "AUDIO", "VIDEO")) initialFilter else null)
+        mutableStateOf(if (initialFilter != null && initialFilter !in listOf("KHUTBAH", "AUDIO", "VIDEO", "DEVICE")) initialFilter else null)
     }
     var query by remember { mutableStateOf("") }
+    var showDeviceUploadDialog by remember { mutableStateOf(false) }
+    var showAdminPublishDialog by remember { mutableStateOf(false) }
+
     val favIds = remember(favorites) { favorites.map { it.lectureId }.toSet() }
 
-    val filtered = remember(lectures, selectedType, selectedCategory, query) {
-        lectures.filter { lec ->
+    val localDeviceLectures = remember(offlineLectures) {
+        offlineLectures.filter { it.scholarId == "local_device" && it.localFilePath != null }
+            .map { entity ->
+                Lecture(
+                    id = entity.lectureId,
+                    scholarId = entity.scholarId,
+                    scholarName = entity.scholarName,
+                    scholarArabicName = entity.scholarName,
+                    title = entity.title,
+                    arabicTitle = entity.arabicTitle,
+                    description = "Device Video",
+                    mediaType = MediaType.VIDEO.name,
+                    category = "Uploaded Videos",
+                    videoUrl = entity.localFilePath,
+                    thumbnailUrl = entity.transcriptAr?.takeIf { File(it).exists() },
+                    verifiedSource = true
+                )
+            }
+    }
+
+    if (showDeviceUploadDialog) {
+        DeviceVideoUploadDialog(
+            scholars = scholars,
+            isArabic = isArabic,
+            isImporting = isImportingMedia,
+            onDismiss = { showDeviceUploadDialog = false },
+            onImportSelected = { uri, title, scholarName ->
+                onImportDeviceVideo(uri, title, scholarName) { created ->
+                    showDeviceUploadDialog = false
+                    onOpenLecture(created)
+                }
+            }
+        )
+    }
+
+    if (showAdminPublishDialog) {
+        LectureEditorDialog(
+            scholars = scholars,
+            categories = categories,
+            isArabic = isArabic,
+            onDismiss = { showAdminPublishDialog = false },
+            onSave = { lecture ->
+                onPublishAdminLecture(lecture)
+                showAdminPublishDialog = false
+            },
+            onImportLocalVideo = { uri, title, scholarName ->
+                onImportDeviceVideo(uri, title, scholarName) { created ->
+                    onOpenLecture(created)
+                }
+            }
+        )
+    }
+
+    val combinedLectures = remember(lectures, localDeviceLectures) {
+        localDeviceLectures + lectures
+    }
+
+    val filtered = remember(combinedLectures, selectedType, selectedCategory, query) {
+        combinedLectures.filter { lec ->
             val typeMatch = when (selectedType) {
                 "KHUTBAH" -> lec.parsedMediaType == MediaType.KHUTBAH
                 "AUDIO" -> lec.parsedMediaType == MediaType.AUDIO
                 "VIDEO" -> lec.parsedMediaType == MediaType.YOUTUBE || lec.parsedMediaType == MediaType.VIDEO
+                "DEVICE" -> lec.scholarId == "local_device"
                 else -> true
             }
             val catMatch = selectedCategory == null || lec.category.equals(selectedCategory, ignoreCase = true)
@@ -132,9 +229,45 @@ fun MediaLibraryScreen(
         item {
             SectionHeader(
                 title = if (isArabic) "مكتبة المرئيات والصوتيات والخطب" else "Video, Audio & Khutbah Library",
-                subtitle = if (isArabic) "ابحث حسب الشيخ أو التصنيف أو النوع" else "Filter by scholar, topic, or media format"
+                subtitle = if (isArabic) "شاهد يوتيوب والفيديوهات المرفوعة مباشرة داخل التطبيق" else "Watch YouTube & uploaded videos directly inside Khutab"
             )
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { showDeviceUploadDialog = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("library_upload_device_video_btn")
+                ) {
+                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isArabic) "رفع فيديو من الجهاز" else "Upload Device Video",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isAdmin) {
+                    OutlinedButton(
+                        onClick = { showAdminPublishDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_publish_youtube_btn")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isArabic) "نشر يوتيوب / رابط" else "Publish YouTube",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -150,9 +283,10 @@ fun MediaLibraryScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val typeChips = listOf(
                     "ALL" to (if (isArabic) "الكل" else "All"),
-                    "KHUTBAH" to (if (isArabic) "خطب" else "Khutbahs"),
                     "VIDEO" to (if (isArabic) "فيديو ويوتيوب" else "Videos & YouTube"),
-                    "AUDIO" to (if (isArabic) "صوتيات" else "Audio")
+                    "KHUTBAH" to (if (isArabic) "خطب" else "Khutbahs"),
+                    "AUDIO" to (if (isArabic) "صوتيات" else "Audio"),
+                    "DEVICE" to (if (isArabic) "فيديوهات جهازي (${localDeviceLectures.size})" else "My Device (${localDeviceLectures.size})")
                 )
                 items(typeChips) { (key, label) ->
                     FilterChip(
@@ -206,21 +340,40 @@ fun MediaLibraryScreen(
         if (filtered.isEmpty()) {
             item {
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (isArabic) "لا توجد مواد منشورة في هذا التصنيف حالياً." else "No published items match the current filter.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = khutabColors.goldAccent)
+                        Text(
+                            text = if (isArabic) {
+                                "لا توجد مواد في هذا التصنيف حالياً. يمكنك رفع فيديو من جهازك بالضغط على الزر أعلاه."
+                            } else {
+                                "No items match the current filter. Tap Upload Device Video above to watch your videos inside Khutab."
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         } else {
             items(filtered, key = { it.id }) { lec ->
-                LectureRowCard(
-                    lecture = lec,
-                    isFavorited = lec.id in favIds,
-                    isArabic = isArabic,
-                    onClick = { onOpenLecture(lec) },
-                    onToggleFavorite = { onToggleFavorite(lec, lec.id in favIds) }
-                )
+                if (lec.scholarId == "local_device") {
+                    DeviceUploadedVideoRow(
+                        lecture = lec,
+                        isArabic = isArabic,
+                        onPlay = { onOpenLecture(lec) },
+                        onDelete = { onRemoveOffline(lec.id) }
+                    )
+                } else {
+                    LectureRowCard(
+                        lecture = lec,
+                        isFavorited = lec.id in favIds,
+                        isArabic = isArabic,
+                        onClick = { onOpenLecture(lec) },
+                        onToggleFavorite = { onToggleFavorite(lec, lec.id in favIds) }
+                    )
+                }
             }
         }
 
@@ -228,7 +381,68 @@ fun MediaLibraryScreen(
     }
 }
 
+@Composable
+private fun DeviceUploadedVideoRow(
+    lecture: Lecture,
+    isArabic: Boolean,
+    onPlay: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val khutabColors = LocalKhutabColors.current
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), onClick = onPlay) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 86.dp, height = 56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(khutabColors.heroGradientStart),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!lecture.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = File(lecture.thumbnailUrl),
+                        contentDescription = lecture.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Icon(
+                    Icons.Rounded.PlayCircle,
+                    contentDescription = "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = lecture.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = lecture.scholarName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                StatusPill(
+                    label = if (isArabic) "فيديو مرفوع محلياً" else "Uploaded on Device",
+                    color = khutabColors.verifiedBadge
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete local video")
+            }
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(UnstableApi::class)
 @Composable
 fun MediaPlayerScreen(
     lecture: Lecture,
@@ -255,6 +469,20 @@ fun MediaPlayerScreen(
     var showQualityMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var isExoFullscreen by remember { mutableStateOf(false) }
+
+    val resolvedYoutubeId = remember(lecture.youtubeVideoId, lecture.videoUrl) {
+        MediaMetadataHelper.extractYoutubeId(lecture.youtubeVideoId)
+            ?: MediaMetadataHelper.extractYoutubeId(lecture.videoUrl)
+    }
+    val hasPlayableVideoFile = remember(lecture.videoUrl, lecture.mediaType, offlineEntity?.localFilePath) {
+        !lecture.videoUrl.isNullOrBlank() ||
+            (offlineEntity?.localFilePath != null &&
+                (lecture.parsedMediaType == MediaType.VIDEO ||
+                    offlineEntity.localFilePath.endsWith(".mp4", ignoreCase = true) ||
+                    offlineEntity.localFilePath.endsWith(".mkv", ignoreCase = true) ||
+                    offlineEntity.localFilePath.endsWith(".webm", ignoreCase = true)))
+    }
 
     if (showReportDialog) {
         ReportDialog(
@@ -266,6 +494,53 @@ fun MediaPlayerScreen(
                 showReportDialog = false
             }
         )
+    }
+
+    // In-App ExoPlayer Fullscreen Cinema Dialog
+    if (isExoFullscreen && exoPlayerOrNull != null) {
+        val activity = remember(context) { context.findActivity() }
+        DisposableEffect(Unit) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        Dialog(
+            onDismissRequest = { isExoFullscreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            BackHandler { isExoFullscreen = false }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        PlayerView(ctx).apply {
+                            player = exoPlayerOrNull
+                            useController = true
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        }
+                    },
+                    update = { view -> view.player = exoPlayerOrNull },
+                    modifier = Modifier.fillMaxSize()
+                )
+                IconButton(
+                    onClick = { isExoFullscreen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloseFullscreen,
+                        contentDescription = "Exit Fullscreen",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
     }
 
     LazyColumn(
@@ -297,60 +572,66 @@ fun MediaPlayerScreen(
             }
         }
 
-        // Video Player Area (YouTube embed OR ExoPlayer video)
-        if (!lecture.youtubeVideoId.isNullOrBlank()) {
+        // Video Player Area (In-App YouTube IFrame Cinema OR ExoPlayer Cinema)
+        if (!resolvedYoutubeId.isNullOrBlank()) {
             item {
-                val ytId = lecture.youtubeVideoId
-                LiquidGlassCard(modifier = Modifier.fillMaxWidth(), highlightGold = true) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                webChromeClient = WebChromeClient()
-                                webViewClient = WebViewClient()
-                                loadUrl("https://www.youtube-nocookie.com/embed/$ytId?playsinline=1&rel=0")
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(220.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (isArabic) "مشاهدة على يوتيوب" else "Open in YouTube App")
+                InAppYouTubePlayerCard(
+                    youtubeVideoId = resolvedYoutubeId,
+                    isArabic = isArabic,
+                    onOpenExternalFallback = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$resolvedYoutubeId"))
+                            )
+                        }
                     }
-                }
+                )
             }
-        } else if (!lecture.videoUrl.isNullOrBlank() && exoPlayerOrNull != null) {
+        } else if (hasPlayableVideoFile) {
             item {
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth(), highlightGold = true) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                player = exoPlayerOrNull
-                                useController = true
-                            }
-                        },
-                        update = { view -> view.player = exoPlayerOrNull },
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
+                            .aspectRatio(16f / 9f)
                             .clip(RoundedCornerShape(14.dp))
-                    )
+                            .background(Color.Black),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (exoPlayerOrNull != null && !isExoFullscreen) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    PlayerView(ctx).apply {
+                                        player = exoPlayerOrNull
+                                        useController = true
+                                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                                    }
+                                },
+                                update = { view -> view.player = exoPlayerOrNull },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            CircularProgressIndicator(color = khutabColors.goldAccent)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { isExoFullscreen = true },
+                            enabled = exoPlayerOrNull != null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("video_fullscreen_btn")
+                        ) {
+                            Icon(Icons.Rounded.Fullscreen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isArabic) "ملء الشاشة داخل التطبيق" else "In-App Cinema Fullscreen")
+                        }
+                    }
                 }
             }
         }
@@ -388,7 +669,7 @@ fun MediaPlayerScreen(
                     Text(lecture.description, style = MaterialTheme.typography.bodyLarge)
                 }
 
-                if (!lecture.audioUrl.isNullOrBlank() || !lecture.videoUrl.isNullOrBlank() || offlineEntity?.localFilePath != null) {
+                if (!lecture.audioUrl.isNullOrBlank() || hasPlayableVideoFile) {
                     Spacer(Modifier.height(14.dp))
                     val duration = playerState.durationMs.coerceAtLeast(1L)
                     val position = playerState.currentPositionMs.coerceIn(0L, duration)
@@ -535,7 +816,9 @@ fun MediaPlayerScreen(
         }
 
         // Transcript Section
-        val transcript = if (isArabic) {
+        val transcript = if (lecture.scholarId == "local_device") {
+            null
+        } else if (isArabic) {
             lecture.transcriptAr ?: lecture.transcriptEn
         } else {
             lecture.transcriptEn ?: lecture.transcriptAr
@@ -555,5 +838,238 @@ fun MediaPlayerScreen(
         }
 
         item { Spacer(Modifier.height(72.dp)) }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun InAppYouTubePlayerCard(
+    youtubeVideoId: String,
+    isArabic: Boolean,
+    onOpenExternalFallback: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val khutabColors = LocalKhutabColors.current
+
+    var useStandardDomain by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val baseOrigin = if (useStandardDomain) "https://www.youtube.com" else "https://www.youtube-nocookie.com"
+    val embedHtml = remember(youtubeVideoId, useStandardDomain, reloadNonce) {
+        val embedSrc = "$baseOrigin/embed/$youtubeVideoId?playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1&origin=$baseOrigin"
+        """
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+          <style>
+            html, body {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              height: 100%;
+              background-color: #050A08;
+              overflow: hidden;
+            }
+            iframe {
+              position: absolute;
+              top: 0;
+              left: 0;
+              width: 100%;
+              height: 100%;
+              border: 0;
+            }
+          </style>
+        </head>
+        <body>
+          <iframe
+            src="$embedSrc"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin">
+          </iframe>
+        </body>
+        </html>
+        """.trimIndent()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                customViewCallback?.onCustomViewHidden()
+                customFullscreenView = null
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                webViewRef?.apply {
+                    stopLoading()
+                    onPause()
+                    destroy()
+                }
+            }
+        }
+    }
+
+    if (customFullscreenView != null) {
+        DisposableEffect(customFullscreenView) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+        Dialog(
+            onDismissRequest = {
+                customViewCallback?.onCustomViewHidden()
+                customFullscreenView = null
+                customViewCallback = null
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            BackHandler {
+                customViewCallback?.onCustomViewHidden()
+                customFullscreenView = null
+                customViewCallback = null
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            val view = customFullscreenView
+                            (view?.parent as? ViewGroup)?.removeView(view)
+                            if (view != null) {
+                                addView(
+                                    view,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+    }
+
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), highlightGold = true) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatusPill(
+                label = if (isArabic) "تشغيل يوتيوب داخل التطبيق" else "In-App YouTube Player",
+                color = khutabColors.goldAccent
+            )
+            Row {
+                IconButton(onClick = { reloadNonce++ }) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload Video", tint = khutabColors.goldSoft)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF050A08))
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webViewRef = this
+                        setBackgroundColor(android.graphics.Color.parseColor("#050A08"))
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            mediaPlaybackRequiresUserGesture = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                if (view == null) return
+                                customFullscreenView = view
+                                customViewCallback = callback
+                            }
+
+                            override fun onHideCustomView() {
+                                customViewCallback?.onCustomViewHidden()
+                                customFullscreenView = null
+                                customViewCallback = null
+                            }
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val host = request?.url?.host?.lowercase().orEmpty()
+                                val path = request?.url?.path?.lowercase().orEmpty()
+                                val allowInside = (host.contains("youtube-nocookie.com") || host.contains("youtube.com")) &&
+                                    (path.startsWith("/embed") || path.startsWith("/iframe_api") || path.startsWith("/s/player"))
+                                return !allowInside
+                            }
+                        }
+                        loadDataWithBaseURL(baseOrigin, embedHtml, "text/html", "UTF-8", null)
+                    }
+                },
+                update = { webView ->
+                    val currentTag = "$youtubeVideoId|$useStandardDomain|$reloadNonce"
+                    if (webView.tag != currentTag) {
+                        webView.tag = currentTag
+                        webView.loadDataWithBaseURL(baseOrigin, embedHtml, "text/html", "UTF-8", null)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("in_app_youtube_webview")
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { useStandardDomain = !useStandardDomain },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isArabic) {
+                        if (useStandardDomain) "الوضع الخصوصي" else "تبديل السيرفر"
+                    } else {
+                        if (useStandardDomain) "Use Privacy Embed" else "Switch Embed Server"
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenExternalFallback,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isArabic) "فتح في يوتيوب" else "YouTube App",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

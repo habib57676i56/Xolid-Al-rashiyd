@@ -143,6 +143,9 @@ class KhutabMainViewModel(
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
+    private val _isImportingMedia = MutableStateFlow(false)
+    val isImportingMedia: StateFlow<Boolean> = _isImportingMedia.asStateFlow()
+
     fun updateSearchQuery(q: String) {
         _searchQuery.value = q
     }
@@ -153,6 +156,42 @@ class KhutabMainViewModel(
 
     fun clearFeedback() {
         _feedbackMessage.value = null
+    }
+
+    fun importDeviceVideo(
+        context: android.content.Context,
+        uri: android.net.Uri,
+        title: String,
+        scholarName: String,
+        onImported: (Lecture) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isImportingMedia.value = true
+            _feedbackMessage.value = "Importing video into Khutab library..."
+            val importedRes = com.example.media.MediaMetadataHelper.importDeviceVideo(
+                context = context,
+                sourceUri = uri,
+                suggestedTitle = title
+            )
+            importedRes.fold(
+                onSuccess = { imported ->
+                    repository.saveImportedDeviceVideo(
+                        imported = imported,
+                        scholarName = scholarName,
+                        titleOverride = title
+                    ).onSuccess { lecture ->
+                        _feedbackMessage.value = "Video ready inside app!"
+                        onImported(lecture)
+                    }.onFailure { err ->
+                        _feedbackMessage.value = err.localizedMessage ?: "Failed to save video"
+                    }
+                },
+                onFailure = { err ->
+                    _feedbackMessage.value = err.localizedMessage ?: "Failed to import video"
+                }
+            )
+            _isImportingMedia.value = false
+        }
     }
 
     fun toggleFavorite(lecture: Lecture, currentlyFavorited: Boolean) {
@@ -170,7 +209,7 @@ class KhutabMainViewModel(
 
     fun downloadOffline(lecture: Lecture) {
         viewModelScope.launch {
-            _feedbackMessage.value = "Downloading for offline listening..."
+            _feedbackMessage.value = "Downloading for offline access..."
             repository.downloadLectureForOffline(lecture)
                 .onSuccess { _feedbackMessage.value = "Saved to Offline Downloads" }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Download failed" }

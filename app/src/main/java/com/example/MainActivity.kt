@@ -348,6 +348,7 @@ private fun AuthenticatedKhutabShell(
     val isAdmin by mainViewModel.isAdminUser.collectAsStateWithLifecycle()
 
     val mainFeedback by mainViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    val isImportingMedia by mainViewModel.isImportingMedia.collectAsStateWithLifecycle()
     val khateebStatus by khateebViewModel.statusMessage.collectAsStateWithLifecycle()
     val aiSavedMsg by aiViewModel.savedMessage.collectAsStateWithLifecycle()
     val adminStatus by adminViewModel.status.collectAsStateWithLifecycle()
@@ -394,6 +395,7 @@ private fun AuthenticatedKhutabShell(
     }
 
     val playerState by playerController.state.collectAsStateWithLifecycle()
+    val activeExoPlayer by playerController.playerFlow.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(mainFeedback) {
@@ -738,11 +740,30 @@ private fun AuthenticatedKhutabShell(
                                 lectures = allLectures,
                                 playlists = allPlaylists,
                                 categories = allCategories,
+                                scholars = allScholars,
                                 favorites = favorites,
+                                offlineLectures = offlineLectures,
                                 initialFilter = libraryInitialFilter,
                                 isArabic = isArabic,
+                                isAdmin = isAdmin,
+                                isImportingMedia = isImportingMedia,
                                 onOpenLecture = { lec -> openLecturePlayer(lec, 0L) },
-                                onToggleFavorite = { lec, fav -> mainViewModel.toggleFavorite(lec, fav) }
+                                onToggleFavorite = { lec, fav -> mainViewModel.toggleFavorite(lec, fav) },
+                                onImportDeviceVideo = { uri, title, scholarName, onReady ->
+                                    mainViewModel.importDeviceVideo(
+                                        context = context,
+                                        uri = uri,
+                                        title = title,
+                                        scholarName = scholarName,
+                                        onImported = onReady
+                                    )
+                                },
+                                onPublishAdminLecture = { lecture ->
+                                    adminViewModel.saveLecture(lecture)
+                                },
+                                onRemoveOffline = { lectureId ->
+                                    mainViewModel.removeOffline(lectureId)
+                                }
                             )
                         }
 
@@ -751,16 +772,29 @@ private fun AuthenticatedKhutabShell(
                             arguments = listOf(navArgument("lectureId") { type = NavType.StringType })
                         ) { backStackEntry ->
                             val lectureId = backStackEntry.arguments?.getString("lectureId").orEmpty()
+                            val offlineEntity = offlineLectures.firstOrNull { it.lectureId == lectureId }
                             val lecture = allLectures.firstOrNull { it.id == lectureId }
-                                ?: playerState.activeLecture
-                                ?: selectedOfflineLecture
+                                ?: playerState.activeLecture?.takeIf { it.id == lectureId }
+                                ?: selectedOfflineLecture?.takeIf { it.id == lectureId }
+                                ?: offlineEntity?.let { ent ->
+                                    Lecture(
+                                        id = ent.lectureId,
+                                        scholarId = ent.scholarId,
+                                        scholarName = ent.scholarName,
+                                        scholarArabicName = ent.scholarName,
+                                        title = ent.title,
+                                        arabicTitle = ent.arabicTitle,
+                                        mediaType = ent.mediaType,
+                                        videoUrl = ent.localFilePath,
+                                        verifiedSource = true
+                                    )
+                                }
                                 ?: Lecture(id = lectureId, title = "Khutab Media")
-                            val offlineEntity = offlineLectures.firstOrNull { it.lectureId == lecture.id }
                             val isFav = favorites.any { it.lectureId == lecture.id }
                             MediaPlayerScreen(
                                 lecture = lecture,
                                 playerState = playerState,
-                                exoPlayerOrNull = playerController.playerOrNull,
+                                exoPlayerOrNull = activeExoPlayer,
                                 isFavorited = isFav,
                                 offlineEntity = offlineEntity,
                                 isArabic = isArabic,
