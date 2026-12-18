@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,6 +105,7 @@ import com.example.ui.viewmodel.KhateebStudioViewModel
 import com.example.ui.viewmodel.KhutabMainViewModel
 import com.example.ui.viewmodel.UiState
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -137,53 +140,147 @@ class MainActivity : ComponentActivity() {
 
         val preferencesManager = PreferencesManager(applicationContext)
 
+        val isFirebaseReady = FirebaseApp.getApps(this).isNotEmpty() ||
+            runCatching { FirebaseApp.initializeApp(this) }.getOrNull() != null
+
         setContent {
             val prefs by preferencesManager.preferencesFlow.collectAsStateWithLifecycle(
                 initialValue = UserPreferences(darkTheme = true, languageCode = "en")
             )
             val isArabic = prefs.languageCode == "ar"
             val scope = rememberCoroutineScope()
-            val authUser by remember { Firebase.auth.authStateFlow() }
-                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {
                 KhutabTheme(darkTheme = prefs.darkTheme) {
-                    val user = authUser
-                    if (user == null) {
-                        AuthScreen(
+                    if (!isFirebaseReady) {
+                        MissingFirebaseConfigScreen(
                             isArabic = isArabic,
                             onToggleLanguage = {
                                 scope.launch {
                                     preferencesManager.setLanguageCode(if (isArabic) "en" else "ar")
                                 }
-                            },
-                            onAuthSuccess = { /* Auth state listener updates automatically */ }
+                            }
                         )
                     } else {
-                        key(user.uid) {
-                            AuthenticatedKhutabShell(
-                                currentUserId = user.uid,
-                                userEmail = user.email,
-                                prefs = prefs,
+                        val authUser by remember { Firebase.auth.authStateFlow() }
+                            .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                        val user = authUser
+                        if (user == null) {
+                            AuthScreen(
                                 isArabic = isArabic,
-                                onToggleTheme = { enabled ->
-                                    scope.launch { preferencesManager.setDarkTheme(enabled) }
-                                },
                                 onToggleLanguage = {
                                     scope.launch {
                                         preferencesManager.setLanguageCode(if (isArabic) "en" else "ar")
                                     }
                                 },
-                                onUpdateFontSize = { size ->
-                                    scope.launch { preferencesManager.setTeleprompterFontSize(size) }
-                                },
-                                onUpdateScrollSpeed = { speed ->
-                                    scope.launch { preferencesManager.setAutoScrollSpeed(speed) }
-                                }
+                                onAuthSuccess = { /* Auth state listener updates automatically */ }
                             )
+                        } else {
+                            key(user.uid) {
+                                AuthenticatedKhutabShell(
+                                    currentUserId = user.uid,
+                                    userEmail = user.email,
+                                    prefs = prefs,
+                                    isArabic = isArabic,
+                                    onToggleTheme = { enabled ->
+                                        scope.launch { preferencesManager.setDarkTheme(enabled) }
+                                    },
+                                    onToggleLanguage = {
+                                        scope.launch {
+                                            preferencesManager.setLanguageCode(if (isArabic) "en" else "ar")
+                                        }
+                                    },
+                                    onUpdateFontSize = { size ->
+                                        scope.launch { preferencesManager.setTeleprompterFontSize(size) }
+                                    },
+                                    onUpdateScrollSpeed = { speed ->
+                                        scope.launch { preferencesManager.setAutoScrollSpeed(speed) }
+                                    }
+                                )
+                            }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissingFirebaseConfigScreen(
+    isArabic: Boolean,
+    onToggleLanguage: () -> Unit
+) {
+    val khutabColors = LocalKhutabColors.current
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            khutabColors.heroGradientStart.copy(alpha = 0.45f),
+                            MaterialTheme.colorScheme.background
+                        )
+                    )
+                )
+                .padding(innerPadding)
+                .padding(24.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mosque,
+                    contentDescription = null,
+                    tint = khutabColors.goldAccent,
+                    modifier = Modifier.size(64.dp)
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.size(16.dp))
+                Text(
+                    text = "خُطَب | KHUTAB",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = khutabColors.goldSoft,
+                    fontWeight = FontWeight.Bold
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+                com.example.ui.components.LiquidGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    highlightGold = true
+                ) {
+                    Text(
+                        text = if (isArabic) {
+                            "ملف إعدادات Firebase غير مضمّن في هذه النسخة"
+                        } else {
+                            "Firebase Configuration Missing in This APK Build"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = if (isArabic) {
+                            "تم بناء هذا الـ APK على GitHub بدون ملف app/google-services.json.\n\nلتشغيل التطبيق وتسجيل الدخول وقاعدة البيانات:\n1. افتح Settings ← Secrets and variables ← Actions في مستودع GitHub.\n2. أضف سرّاً باسم GOOGLE_SERVICES_JSON وضع بداخله محتوى ملف app/google-services.json من المشروع.\n3. أعد تشغيل البناء وحمّل النسخة الجديدة من Releases."
+                        } else {
+                            "This APK was compiled on GitHub without app/google-services.json.\n\nTo enable Google Sign-In, Firestore, and Islamic AI:\n1. Open Settings → Secrets and variables → Actions in your GitHub repository.\n2. Add a secret named GOOGLE_SERVICES_JSON containing your app/google-services.json file.\n3. Re-run the workflow and install the new APK from Releases."
+                        },
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(14.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onToggleLanguage,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                        Text(if (isArabic) "English" else "العربية")
                     }
                 }
             }
