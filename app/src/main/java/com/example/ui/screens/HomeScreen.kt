@@ -1,15 +1,16 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,8 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -73,6 +76,7 @@ import com.example.data.model.Lecture
 import com.example.data.model.MediaType
 import com.example.data.model.PlaybackHistoryItem
 import com.example.data.model.Scholar
+import com.example.media.MediaMetadataHelper
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -80,6 +84,7 @@ import com.example.ui.components.formatDuration
 import com.example.ui.theme.LocalKhutabColors
 import com.example.ui.viewmodel.CatalogSnapshot
 import com.example.ui.viewmodel.UiState
+import java.io.File
 
 @Composable
 fun HomeScreen(
@@ -89,9 +94,12 @@ fun HomeScreen(
     offlineLectures: List<OfflineLectureEntity>,
     isArabic: Boolean,
     isAdmin: Boolean,
+    isImportingMedia: Boolean,
     onOpenScholar: (Scholar) -> Unit,
     onOpenLecture: (Lecture, Long) -> Unit,
     onToggleFavorite: (Lecture, Boolean) -> Unit,
+    onImportDeviceVideo: (Uri, String, String, (Lecture) -> Unit) -> Unit,
+    onPublishAdminLecture: (Lecture) -> Unit,
     onOpenDirectory: () -> Unit,
     onOpenMediaLibrary: (String?) -> Unit,
     onOpenAiStudio: (Boolean) -> Unit,
@@ -100,6 +108,8 @@ fun HomeScreen(
 ) {
     val khutabColors = LocalKhutabColors.current
     var searchFilter by remember { mutableStateOf("") }
+    var showHomeUploadDialog by remember { mutableStateOf(false) }
+    var showHomePublishDialog by remember { mutableStateOf(false) }
 
     when (catalogState) {
         is UiState.Loading -> {
@@ -139,18 +149,76 @@ fun HomeScreen(
                 categories = listOf("Friday Khutbahs", "Repentance", "Heart Softeners")
             )
 
+            val localDeviceLectures = remember(offlineLectures) {
+                offlineLectures.filter { it.scholarId == "local_device" && it.localFilePath != null }
+                    .map { entity ->
+                        Lecture(
+                            id = entity.lectureId,
+                            scholarId = entity.scholarId,
+                            scholarName = entity.scholarName,
+                            scholarArabicName = entity.scholarName,
+                            title = entity.title,
+                            arabicTitle = entity.arabicTitle,
+                            description = if (isArabic) "فيديو مرفوع من الجهاز" else "Uploaded from Device",
+                            mediaType = MediaType.VIDEO.name,
+                            category = if (isArabic) "فيديوهات جهازي" else "Uploaded Videos",
+                            videoUrl = entity.localFilePath,
+                            thumbnailUrl = entity.transcriptAr?.takeIf { File(it).exists() },
+                            verifiedSource = true
+                        )
+                    }
+            }
+
             val khalidLectures = catalog.lectures.filter { it.scholarId == primaryScholar.id }
             val otherFeaturedScholars = catalog.scholars.filter { it.id != primaryScholar.id }
             val latestKhutbahs = catalog.lectures.filter { it.parsedMediaType == MediaType.KHUTBAH }
-            val latestVideos = catalog.lectures.filter {
-                it.parsedMediaType == MediaType.YOUTUBE || it.parsedMediaType == MediaType.VIDEO
+            val latestVideos = remember(localDeviceLectures, catalog.lectures) {
+                (localDeviceLectures + catalog.lectures.filter {
+                    it.parsedMediaType == MediaType.YOUTUBE ||
+                        it.parsedMediaType == MediaType.VIDEO ||
+                        !it.youtubeVideoId.isNullOrBlank() ||
+                        !it.videoUrl.isNullOrBlank()
+                }).distinctBy { it.id }
             }
             val audioLectures = catalog.lectures.filter { it.parsedMediaType == MediaType.AUDIO }
             val favIds = remember(favorites) { favorites.map { it.lectureId }.toSet() }
 
-            val filteredLectures = remember(searchFilter, catalog.lectures) {
+            if (showHomeUploadDialog) {
+                DeviceVideoUploadDialog(
+                    scholars = catalog.scholars,
+                    isArabic = isArabic,
+                    isImporting = isImportingMedia,
+                    onDismiss = { showHomeUploadDialog = false },
+                    onImportSelected = { uri, title, scholarName ->
+                        onImportDeviceVideo(uri, title, scholarName) { created ->
+                            showHomeUploadDialog = false
+                            onOpenLecture(created, 0L)
+                        }
+                    }
+                )
+            }
+
+            if (showHomePublishDialog) {
+                LectureEditorDialog(
+                    scholars = catalog.scholars,
+                    categories = catalog.categories,
+                    isArabic = isArabic,
+                    onDismiss = { showHomePublishDialog = false },
+                    onSave = { lecture ->
+                        onPublishAdminLecture(lecture)
+                        showHomePublishDialog = false
+                    },
+                    onImportLocalVideo = { uri, title, scholarName ->
+                        onImportDeviceVideo(uri, title, scholarName) { created ->
+                            onOpenLecture(created, 0L)
+                        }
+                    }
+                )
+            }
+
+            val filteredLectures = remember(searchFilter, catalog.lectures, localDeviceLectures) {
                 if (searchFilter.isBlank()) emptyList()
-                else catalog.lectures.filter {
+                else (localDeviceLectures + catalog.lectures).filter {
                     it.title.contains(searchFilter, ignoreCase = true) ||
                         it.arabicTitle.contains(searchFilter, ignoreCase = true) ||
                         it.scholarName.contains(searchFilter, ignoreCase = true) ||
@@ -163,13 +231,13 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Quick Search Bar
+                // Quick Search Bar + YouTube-style Instant Upload & Publish Strip
                 item {
                     OutlinedTextField(
                         value = searchFilter,
                         onValueChange = { searchFilter = it },
                         placeholder = {
-                            Text(if (isArabic) "ابحث في الخطب والمحاضرات والعلماء..." else "Search khutbahs, scholars, videos, topics...")
+                            Text(if (isArabic) "ابحث في الخطب والمحاضرات والفيديو..." else "Search khutbahs, scholars, videos, topics...")
                         },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
                         singleLine = true,
@@ -178,6 +246,49 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .testTag("home_search_input")
                     )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            Button(
+                                onClick = { showHomeUploadDialog = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = khutabColors.goldAccent,
+                                    contentColor = Color(0xFF050A08)
+                                ),
+                                modifier = Modifier.testTag("home_upload_device_video_btn")
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isArabic) "رفع فيديو من الجهاز" else "Upload Device Video",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        if (isAdmin) {
+                            item {
+                                OutlinedButton(
+                                    onClick = { showHomePublishDialog = true },
+                                    border = BorderStroke(1.dp, khutabColors.goldAccent),
+                                    modifier = Modifier.testTag("home_publish_youtube_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = khutabColors.goldAccent, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isArabic) "نشر يوتيوب / رابط" else "Publish YouTube")
+                                }
+                            }
+                        }
+                        item {
+                            OutlinedButton(
+                                onClick = { onOpenMediaLibrary("VIDEO") },
+                                modifier = Modifier.testTag("home_video_library_btn")
+                            ) {
+                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isArabic) "كل الفيديوهات" else "All Videos")
+                            }
+                        }
+                    }
                 }
 
                 if (searchFilter.isNotBlank()) {
@@ -464,26 +575,28 @@ fun HomeScreen(
                     }
                 }
 
-                // 4. LATEST ISLAMIC VIDEOS
+                // 4. YOUTUBE-STYLE KHUTBAH & VIDEO FEED (IN-APP CINEMA)
                 item {
                     SectionHeader(
-                        title = if (isArabic) "أحدث المرئيات الإسلامية" else "Latest Islamic Videos",
-                        actionLabel = if (isArabic) "الكل" else "Video Library",
+                        title = if (isArabic) "قناة الخطب والمرئيات (داخل التطبيق)" else "Khutbah & Video Feed (Watch In-App)",
+                        subtitle = if (isArabic) "اضغط للمشاهدة فوراً داخل التطبيق بجودة عالية" else "Tap any video to watch natively inside Khutab",
+                        actionLabel = if (isArabic) "المكتبة" else "See All",
                         onActionClick = { onOpenMediaLibrary("VIDEO") }
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     if (latestVideos.isEmpty()) {
                         LiquidGlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { onOpenMediaLibrary("VIDEO") }
+                            highlightGold = true,
+                            onClick = { showHomeUploadDialog = true }
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = khutabColors.goldAccent)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = khutabColors.goldAccent, modifier = Modifier.size(30.dp))
                                 Text(
                                     text = if (isArabic) {
-                                        "لا توجد مقاطع منشورة بعد. اضغط هنا لرفع فيديو من جهازك أو نشر مقطع يوتيوب."
+                                        "لا توجد مقاطع منشورة بعد. اضغط هنا لرفع فيديو من جهازك ومشاهدته داخل التطبيق."
                                     } else {
-                                        "No verified videos published yet. Tap here to upload a device video or publish a YouTube lecture."
+                                        "No videos yet. Tap here to upload a video from your device or publish a YouTube sermon."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -491,9 +604,15 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(latestVideos.take(6), key = { it.id }) { video ->
-                                VideoThumbnailCard(video, isArabic) { onOpenLecture(video, 0L) }
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            latestVideos.take(10).forEach { video ->
+                                KhutabYouTubeFeedCard(
+                                    video = video,
+                                    isFavorited = video.id in favIds,
+                                    isArabic = isArabic,
+                                    onClick = { onOpenLecture(video, 0L) },
+                                    onToggleFavorite = { onToggleFavorite(video, video.id in favIds) }
+                                )
                             }
                         }
                     }
@@ -913,46 +1032,163 @@ fun LectureRowCard(
 }
 
 @Composable
-private fun VideoThumbnailCard(video: Lecture, isArabic: Boolean, onClick: () -> Unit) {
+fun KhutabYouTubeFeedCard(
+    video: Lecture,
+    isFavorited: Boolean,
+    isArabic: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
     val khutabColors = LocalKhutabColors.current
-    LiquidGlassCard(modifier = Modifier.width(240.dp), onClick = onClick) {
+    val resolvedYt = remember(video.youtubeVideoId, video.videoUrl) {
+        MediaMetadataHelper.extractYoutubeId(video.youtubeVideoId)
+            ?: MediaMetadataHelper.extractYoutubeId(video.videoUrl)
+    }
+    val thumbModel: Any? = remember(video.thumbnailUrl, resolvedYt) {
+        val raw = video.thumbnailUrl
+        when {
+            !raw.isNullOrBlank() && raw.startsWith("/") -> File(raw)
+            !raw.isNullOrBlank() -> raw
+            !resolvedYt.isNullOrBlank() -> "https://img.youtube.com/vi/$resolvedYt/hqdefault.jpg"
+            else -> null
+        }
+    }
+
+    LiquidGlassCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(124.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(khutabColors.heroGradientStart),
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(khutabColors.heroGradientStart, Color(0xFF0A1D16))
+                    )
+                ),
             contentAlignment = Alignment.Center
         ) {
-            val thumb = video.thumbnailUrl ?: video.youtubeVideoId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }
-            if (!thumb.isNullOrBlank()) {
+            if (thumbModel != null) {
                 AsyncImage(
-                    model = thumb,
+                    model = thumbModel,
                     contentDescription = video.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0x22000000), Color(0x44000000), Color(0x88050A08))
+                            )
+                        )
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Mosque,
+                    contentDescription = null,
+                    tint = khutabColors.goldAccent.copy(alpha = 0.28f),
+                    modifier = Modifier.size(64.dp)
+                )
             }
-            Icon(
-                imageVector = Icons.Rounded.PlayCircle,
-                contentDescription = "Play Video",
-                tint = Color.White,
-                modifier = Modifier.size(44.dp)
-            )
+
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xAA050A08)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayCircle,
+                    contentDescription = "Play Video",
+                    tint = khutabColors.goldAccent,
+                    modifier = Modifier.size(44.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = Color(0xCC050A08),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = when {
+                            video.scholarId == "local_device" -> if (isArabic) "فيديو من جهازي" else "Device Video"
+                            !resolvedYt.isNullOrBlank() -> if (isArabic) "يوتيوب • داخل التطبيق" else "YouTube • In-App"
+                            else -> if (isArabic) "فيديو مباشر" else "Direct Video"
+                        },
+                        color = khutabColors.goldSoft,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            if (video.durationSeconds > 0L) {
+                Surface(
+                    color = Color(0xCC050A08),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = formatDuration(video.durationSeconds),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = if (isArabic) video.arabicTitle else video.title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = if (isArabic) video.scholarArabicName else video.scholarName,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(khutabColors.goldAccent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Mosque, contentDescription = null, tint = khutabColors.goldAccent, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isArabic) video.arabicTitle.ifBlank { video.title } else video.title.ifBlank { video.arabicTitle },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${if (isArabic) video.scholarArabicName else video.scholarName} • ${video.category}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (video.scholarId != "local_device") {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (isFavorited) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (isFavorited) khutabColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

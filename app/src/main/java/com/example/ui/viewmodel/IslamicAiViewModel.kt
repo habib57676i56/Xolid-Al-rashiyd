@@ -112,7 +112,7 @@ class IslamicAiViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI generation failed", e)
-                _aiState.value = AiGenerationState.Error(e.localizedMessage ?: "Failed to generate Islamic AI output.")
+                _aiState.value = AiGenerationState.Error(formatAiError(e, "Failed to generate Islamic AI output."))
             }
         }
     }
@@ -130,8 +130,20 @@ class IslamicAiViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Structured khutbah failed", e)
-                _aiState.value = AiGenerationState.Error(e.localizedMessage ?: "Failed to generate Friday Khutbah draft.")
+                _aiState.value = AiGenerationState.Error(formatAiError(e, "Failed to generate Friday Khutbah draft."))
             }
+        }
+    }
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.message ?: fallback
+        val lower = raw.lowercase()
+        return if ("app check" in lower || "attest" in lower || "403" in lower || "recaptcha" in lower || "token" in lower) {
+            "تعذر التحقق من الأمان (App Check Token).\n" +
+                "تأكد من تحديث خدمات Google Play والاتصال بالإنترنت، أو ثبّت أحدث نسخة من التطبيق.\n\n" +
+                "Details: $raw"
+        } else {
+            raw
         }
     }
 

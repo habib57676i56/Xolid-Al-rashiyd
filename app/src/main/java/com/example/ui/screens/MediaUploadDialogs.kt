@@ -76,9 +76,7 @@ fun DeviceVideoUploadDialog(
         )
     }
 
-    val videoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+    val onVideoUriPicked: (Uri?) -> Unit = { uri ->
         if (uri != null) {
             pickedUri = uri
             if (title.isBlank()) {
@@ -93,6 +91,15 @@ fun DeviceVideoUploadDialog(
         }
     }
 
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = onVideoUriPicked
+    )
+    val fileBrowserPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = onVideoUriPicked
+    )
+
     AlertDialog(
         onDismissRequest = { if (!isImporting) onDismiss() },
         title = {
@@ -105,34 +112,47 @@ fun DeviceVideoUploadDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isArabic) {
-                        "اختر مقطع فيديو من هاتفك ليُحفظ داخل التطبيق ويُعرض فوراً في مشغل الفيديو دون مغادرة التطبيق ودون الحاجة للإنترنت."
+                        "اختر أي فيديو من المعرض أو ملفات الهاتف ليُحفظ داخل التطبيق ويُعرض فوراً في مشغل الفيديو دون مغادرة التطبيق ودون إنترنت."
                     } else {
-                        "Pick a video from your phone to save it inside Khutab and watch immediately in the in-app cinema player—even offline."
+                        "Pick any video from your gallery or phone files to save inside Khutab and watch immediately in the in-app player."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                OutlinedButton(
-                    onClick = {
-                        videoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                        )
-                    },
-                    enabled = !isImporting,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pick_device_video_btn")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (pickedUri != null) {
-                            if (isArabic) "تم اختيار الفيديو • اضغط للتغيير" else "Video Selected • Tap to Change"
-                        } else {
-                            if (isArabic) "اختيار فيديو من المعرض" else "Choose Video from Gallery"
-                        }
-                    )
+                    OutlinedButton(
+                        onClick = {
+                            videoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                        enabled = !isImporting,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pick_device_video_btn")
+                    ) {
+                        Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isArabic) "المعرض" else "Gallery")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            fileBrowserPicker.launch(arrayOf("video/*"))
+                        },
+                        enabled = !isImporting,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("browse_device_video_btn")
+                    ) {
+                        Icon(Icons.Rounded.OndemandVideo, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isArabic) "الملفات" else "Files")
+                    }
                 }
 
                 if (pickedUri != null) {

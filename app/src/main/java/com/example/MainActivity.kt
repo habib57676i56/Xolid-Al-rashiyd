@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by preferencesManager.preferencesFlow.collectAsStateWithLifecycle(
-                initialValue = UserPreferences(darkTheme = true, languageCode = "en")
+                initialValue = UserPreferences(darkTheme = true, languageCode = "ar")
             )
             val isArabic = prefs.languageCode == "ar"
             val scope = rememberCoroutineScope()
@@ -441,7 +441,15 @@ private fun AuthenticatedKhutabShell(
         selectedOfflineLecture = lecture
         val offlinePath = offlineLectures.firstOrNull { it.lectureId == lecture.id }?.localFilePath
         playerController.playLecture(lecture, localFilePath = offlinePath, resumePositionMs = resumeMs)
-        navController.navigate(KhutabRoutes.mediaPlayer(lecture.id))
+        val existingRoute = navController.currentBackStackEntry?.destination?.route
+        if (existingRoute == KhutabRoutes.MEDIA_PLAYER) {
+            navController.navigate(KhutabRoutes.mediaPlayer(lecture.id)) {
+                popUpTo(KhutabRoutes.MEDIA_PLAYER) { inclusive = true }
+                launchSingleTop = true
+            }
+        } else {
+            navController.navigate(KhutabRoutes.mediaPlayer(lecture.id))
+        }
     }
 
     val topDestinations = remember(isAdmin) {
@@ -648,11 +656,24 @@ private fun AuthenticatedKhutabShell(
                                 offlineLectures = offlineLectures,
                                 isArabic = isArabic,
                                 isAdmin = isAdmin,
+                                isImportingMedia = isImportingMedia,
                                 onOpenScholar = { scholar ->
                                     navController.navigate(KhutabRoutes.scholarDetail(scholar.id))
                                 },
                                 onOpenLecture = openLecturePlayer,
                                 onToggleFavorite = { lec, fav -> mainViewModel.toggleFavorite(lec, fav) },
+                                onImportDeviceVideo = { uri, title, scholarName, onReady ->
+                                    mainViewModel.importDeviceVideo(
+                                        context = context,
+                                        uri = uri,
+                                        title = title,
+                                        scholarName = scholarName,
+                                        onImported = onReady
+                                    )
+                                },
+                                onPublishAdminLecture = { lecture ->
+                                    adminViewModel.saveLecture(lecture)
+                                },
                                 onOpenDirectory = {
                                     navController.navigate(KhutabRoutes.SCHOLARS) {
                                         popUpTo(KhutabRoutes.HOME) { saveState = true }
@@ -791,12 +812,30 @@ private fun AuthenticatedKhutabShell(
                                 }
                                 ?: Lecture(id = lectureId, title = "Khutab Media")
                             val isFav = favorites.any { it.lectureId == lecture.id }
+                            val localDeviceForUpNext = remember(offlineLectures) {
+                                offlineLectures.filter { it.scholarId == "local_device" && it.localFilePath != null }
+                                    .map { ent ->
+                                        Lecture(
+                                            id = ent.lectureId,
+                                            scholarId = ent.scholarId,
+                                            scholarName = ent.scholarName,
+                                            scholarArabicName = ent.scholarName,
+                                            title = ent.title,
+                                            arabicTitle = ent.arabicTitle,
+                                            mediaType = com.example.data.model.MediaType.VIDEO.name,
+                                            videoUrl = ent.localFilePath,
+                                            thumbnailUrl = ent.transcriptAr?.takeIf { java.io.File(it).exists() },
+                                            verifiedSource = true
+                                        )
+                                    }
+                            }
                             MediaPlayerScreen(
                                 lecture = lecture,
                                 playerState = playerState,
                                 exoPlayerOrNull = activeExoPlayer,
                                 isFavorited = isFav,
                                 offlineEntity = offlineEntity,
+                                relatedLectures = (localDeviceForUpNext + allLectures).distinctBy { it.id },
                                 isArabic = isArabic,
                                 onBack = { navController.popBackStack() },
                                 onTogglePlay = { playerController.togglePlayPause() },
@@ -807,6 +846,7 @@ private fun AuthenticatedKhutabShell(
                                 onToggleFavorite = { mainViewModel.toggleFavorite(lecture, isFav) },
                                 onDownloadOffline = { mainViewModel.downloadOffline(lecture) },
                                 onRemoveOffline = { mainViewModel.removeOffline(lecture.id) },
+                                onOpenRelatedLecture = { nextLec -> openLecturePlayer(nextLec, 0L) },
                                 onSummarizeWithAi = { text, attribution ->
                                     aiViewModel.selectTask(IslamicAiTask.SUMMARIZE_LECTURE)
                                     aiViewModel.updateInput(text, attribution)

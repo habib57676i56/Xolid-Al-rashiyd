@@ -365,6 +365,14 @@ fun MediaLibraryScreen(
                         onPlay = { onOpenLecture(lec) },
                         onDelete = { onRemoveOffline(lec.id) }
                     )
+                } else if (lec.parsedMediaType == MediaType.YOUTUBE || lec.parsedMediaType == MediaType.VIDEO) {
+                    KhutabYouTubeFeedCard(
+                        video = lec,
+                        isFavorited = lec.id in favIds,
+                        isArabic = isArabic,
+                        onClick = { onOpenLecture(lec) },
+                        onToggleFavorite = { onToggleFavorite(lec, lec.id in favIds) }
+                    )
                 } else {
                     LectureRowCard(
                         lecture = lec,
@@ -450,6 +458,7 @@ fun MediaPlayerScreen(
     exoPlayerOrNull: Player?,
     isFavorited: Boolean,
     offlineEntity: OfflineLectureEntity?,
+    relatedLectures: List<Lecture> = emptyList(),
     isArabic: Boolean,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -460,6 +469,7 @@ fun MediaPlayerScreen(
     onToggleFavorite: () -> Unit,
     onDownloadOffline: () -> Unit,
     onRemoveOffline: () -> Unit,
+    onOpenRelatedLecture: (Lecture) -> Unit = {},
     onSummarizeWithAi: (String, String) -> Unit,
     onSubmitReport: (String) -> Unit
 ) {
@@ -541,6 +551,16 @@ fun MediaPlayerScreen(
                 }
             }
         }
+    }
+
+    val upNext = remember(relatedLectures, lecture.id, lecture.scholarId) {
+        relatedLectures
+            .filter { it.id != lecture.id }
+            .sortedWith(
+                compareByDescending<Lecture> { it.scholarId == lecture.scholarId }
+                    .thenByDescending { it.parsedMediaType == MediaType.YOUTUBE || it.parsedMediaType == MediaType.VIDEO }
+            )
+            .take(8)
     }
 
     LazyColumn(
@@ -837,7 +857,102 @@ fun MediaPlayerScreen(
             }
         }
 
+        if (upNext.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = if (isArabic) "شاهد أيضاً (التالي داخل التطبيق)" else "Up Next in Khutab",
+                    subtitle = if (isArabic) "خطب وفيديوهات ذات صلة" else "Recommended khutbahs & videos"
+                )
+            }
+            items(upNext, key = { "upnext_${it.id}" }) { nextLec ->
+                UpNextCompactCard(
+                    lecture = nextLec,
+                    isArabic = isArabic,
+                    onClick = { onOpenRelatedLecture(nextLec) }
+                )
+            }
+        }
+
         item { Spacer(Modifier.height(72.dp)) }
+    }
+}
+
+@Composable
+private fun UpNextCompactCard(
+    lecture: Lecture,
+    isArabic: Boolean,
+    onClick: () -> Unit
+) {
+    val khutabColors = LocalKhutabColors.current
+    val resolvedYt = remember(lecture.youtubeVideoId, lecture.videoUrl) {
+        MediaMetadataHelper.extractYoutubeId(lecture.youtubeVideoId)
+            ?: MediaMetadataHelper.extractYoutubeId(lecture.videoUrl)
+    }
+    val thumbModel: Any? = remember(lecture.thumbnailUrl, resolvedYt) {
+        val raw = lecture.thumbnailUrl
+        when {
+            !raw.isNullOrBlank() && raw.startsWith("/") -> File(raw)
+            !raw.isNullOrBlank() -> raw
+            !resolvedYt.isNullOrBlank() -> "https://img.youtube.com/vi/$resolvedYt/hqdefault.jpg"
+            else -> null
+        }
+    }
+    LiquidGlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("up_next_${lecture.id}"),
+        onClick = onClick
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 112.dp, height = 66.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(khutabColors.heroGradientStart),
+                contentAlignment = Alignment.Center
+            ) {
+                if (thumbModel != null) {
+                    AsyncImage(
+                        model = thumbModel,
+                        contentDescription = lecture.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.PlayCircle,
+                    contentDescription = "Play",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = if (isArabic) lecture.arabicTitle.ifBlank { lecture.title } else lecture.title.ifBlank { lecture.arabicTitle },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isArabic) lecture.scholarArabicName else lecture.scholarName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = khutabColors.goldAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (lecture.durationSeconds > 0L) {
+                    Text(
+                        text = formatDuration(lecture.durationSeconds),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

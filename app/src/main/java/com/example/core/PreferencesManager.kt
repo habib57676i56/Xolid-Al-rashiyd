@@ -32,7 +32,7 @@ class PreferencesManager(private val context: Context) {
     val preferencesFlow: Flow<UserPreferences> = context.khutabDataStore.data.map { prefs ->
         UserPreferences(
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
-            languageCode = prefs[Keys.LANGUAGE_CODE] ?: "en",
+            languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ar",
             teleprompterFontSizeSp = prefs[Keys.TELEPROMPTER_FONT_SP] ?: 28f,
             autoScrollSpeedPx = prefs[Keys.AUTO_SCROLL_SPEED] ?: 32f
         )
