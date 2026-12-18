@@ -26,11 +26,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Accept Android SDK licenses
         run: |
@@ -68,7 +68,7 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: $GRADLE_CMD assembleDebug --no-daemon --stacktrace
+        run: $GRADLE_CMD assembleDebug --no-daemon --console=plain
 
       - name: Check signing secrets for Release APK
         id: release_check
@@ -110,7 +110,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Khutab Release,O=Khutab,C=SA"
           fi
-          $GRADLE_CMD assembleRelease --no-daemon --stacktrace
+          $GRADLE_CMD assembleRelease --no-daemon --console=plain
 
       - name: Clean up Release Keystore
         if: always()
